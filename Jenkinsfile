@@ -1,95 +1,65 @@
 pipeline {
-
     agent any
 
     environment {
-
-        IMAGE_NAME = "ai-document-summarizer"
-
-        CONTAINER_NAME = "ai-summarizer"
-
+        IMAGE_NAME = "nikhita2218/ai-document-summarizer"
     }
 
     stages {
 
         stage('Checkout Code') {
-
             steps {
-
                 checkout scm
-
             }
-
         }
-
-
-        
-
-	stage('Run Tests') {
-
-    steps {
-
-        sh '''
-            . .jenkins-venv/bin/activate
-
-            PYTHONPATH="$WORKSPACE" python -m pytest -v
-        '''
-
-    }
-
-}
-     
 
         stage('Build Docker Image') {
-
             steps {
-
                 sh '''
                     docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} .
-
                     docker tag ${IMAGE_NAME}:${BUILD_NUMBER} ${IMAGE_NAME}:latest
                 '''
-
             }
-
         }
 
-
-        stage('Deploy to AWS EC2') {
-
+        stage('Run Tests') {
             steps {
-
                 sh '''
-                    docker rm -f ${CONTAINER_NAME} || true
-
-                    docker run -d \
-                    --restart unless-stopped \
-                    --name ${CONTAINER_NAME} \
-                    -p 80:5000 \
-                    -v hf-cache:/cache/huggingface \
-                    ${IMAGE_NAME}:latest
+                    docker run --rm ${IMAGE_NAME}:${BUILD_NUMBER} python -m pytest -v
                 '''
-
             }
-
         }
 
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        echo "$DOCKERHUB_TOKEN" | docker login \
+                            -u "$DOCKERHUB_USER" --password-stdin
+
+                        docker push ${IMAGE_NAME}:${BUILD_NUMBER}
+                        docker push ${IMAGE_NAME}:latest
+
+                        docker logout
+                    '''
+                }
+            }
+        }
     }
 
     post {
-
         success {
-
-            echo 'Application deployed successfully!'
-
+            echo 'CI/CD pipeline completed successfully!'
         }
 
         failure {
-
-            echo 'Pipeline failed. Check Jenkins console output.'
-
+            echo 'Pipeline failed. Check the Jenkins console output.'
         }
-
     }
-
 }
